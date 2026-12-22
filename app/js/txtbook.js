@@ -1,8 +1,8 @@
 // Turns a plain text file into a foliate-js "book" object.
+import { makeHtmlBook, escapeHTML, byteLength } from './htmlbook.js'
 
 const SECTION_BYTES = 40 * 1024
 const PARAGRAPH_CHARS = 8000
-const XHTML = 'application/xhtml+xml'
 
 const decode = buffer => {
     const bytes = new Uint8Array(buffer)
@@ -22,9 +22,6 @@ const clean = text => text
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000b\u000e-\u001f\ufffe\uffff]/g, '')
     .replace(/\p{Surrogate}/gu, '\ufffd')
-
-const escapeHTML = str => str.replace(/[&<>"']/g, c =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 
 const isHardWrapped = lines => {
     const lengths = []
@@ -152,9 +149,6 @@ const ignoreContentsList = blocks => {
     })
 }
 
-const encoder = new TextEncoder()
-const byteLength = str => encoder.encode(str).length
-
 // group blocks into sections: one per chapter, long ones split by size
 const makeChunks = blocks => {
     const chunks = []
@@ -186,63 +180,13 @@ export async function makeTextBook(file) {
     const title = (file.name ?? 'Untitled').replace(/\.[^.]*$/, '') || 'Untitled'
 
     const toc = []
-    const urls = new Set()
-    const sections = makeChunks(parseBlocks(text)).map((chunk, index) => {
-        const id = `s${index}`
-        const body = chunk.map(block => {
+    const chunks = makeChunks(parseBlocks(text)).map((chunk, index) => ({
+        body: chunk.map(block => {
             if (!block.heading) return `<p>${escapeHTML(block.text)}</p>`
             const anchor = `h${toc.length}`
-            toc.push({ label: block.text, href: `${id}#${anchor}` })
+            toc.push({ label: block.text, href: `s${index}#${anchor}` })
             return `<h2 id="${anchor}">${escapeHTML(block.text)}</h2>`
-        }).join('\n')
-        const source = `<?xml version="1.0" encoding="utf-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml">
-<head><meta charset="utf-8"/><title>${escapeHTML(title)}</title></head>
-<body>
-${body}
-</body>
-</html>`
-        let url = null
-        const unload = () => {
-            if (!url) return
-            URL.revokeObjectURL(url)
-            urls.delete(url)
-            url = null
-        }
-        return {
-            id,
-            load: () => {
-                if (!url) {
-                    url = URL.createObjectURL(new Blob([source], { type: `${XHTML};charset=utf-8` }))
-                    urls.add(url)
-                }
-                return url
-            },
-            unload,
-            createDocument: () => new DOMParser().parseFromString(source, XHTML),
-            size: byteLength(body),
-            linear: 'yes',
-        }
-    })
-
-    const splitTOCHref = href => href?.split('#') ?? []
-    return {
-        sections,
-        toc,
-        metadata: { title, author: '' },
-        dir: 'ltr',
-        resolveHref: href => {
-            const [id, fragment] = splitTOCHref(href)
-            const index = sections.findIndex(s => s.id === id)
-            if (index < 0) return null
-            return { index, anchor: fragment ? doc => doc.getElementById(fragment) : () => 0 }
-        },
-        splitTOCHref,
-        getTOCFragment: (doc, id) => doc.getElementById(id),
-        isExternal: uri => /^(?!blob)\w+:/i.test(uri),
-        destroy: () => {
-            for (const url of urls) URL.revokeObjectURL(url)
-            urls.clear()
-        },
-    }
+        }).join('\n'),
+    }))
+    return makeHtmlBook({ chunks, toc, title })
 }

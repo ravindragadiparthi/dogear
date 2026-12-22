@@ -83,6 +83,7 @@ export const removeBook = async (id, withMarks) => {
         else tx.objectStore('books').delete(id)
         tx.objectStore('files').delete(id)
         tx.objectStore('covers').delete(id)
+        tx.objectStore('kv').delete(`text:${id}`)
         for (const m of marks) tx.objectStore('marks').delete(m.id)
     })
 }

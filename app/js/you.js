@@ -81,14 +81,14 @@ export const applyBackup = async text => {
         await db.put('marks', {
             id: m.id, bookId: m.bookId, type: m.type, cfi: cfiOf(m.cfi), index: num(m.index), text: str(m.text, 5000), note: str(m.note, 20000),
             color: Object.hasOwn(COLORS, m.color) ? m.color : 'yellow', chapter: str(m.chapter), fraction: num(m.fraction, 0, 1), created: num(m.created),
-            bookTitle: str(m.bookTitle) || 'Untitled', author: str(m.author),
+            mode: ['text', 'pages'].includes(m.mode) ? m.mode : m.mode === '' ? '' : undefined, bookTitle: str(m.bookTitle) || 'Untitled', author: str(m.author),
         })
         count++
     }
     for (const b of data.books) {
         if (!isId(b?.id)) continue
         const place = {
-            progress: num(b.progress, 0, 1), cfi: cfiOf(b.cfi), openedAt: num(b.openedAt), finished: b.finished === true,
+            progress: num(b.progress, 0, 1), cfi: cfiOf(b.cfi), cfiMode: ['text', 'pages'].includes(b.cfiMode) ? b.cfiMode : undefined, openedAt: num(b.openedAt), finished: b.finished === true,
             readSecs: num(b.readSecs), chapter: str(b.chapter), locTotal: num(b.locTotal),
             collections: (Array.isArray(b.collections) ? b.collections : []).filter(c => typeof c === 'string').map(c => c.slice(0, 40)),
         }

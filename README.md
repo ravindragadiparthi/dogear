@@ -22,7 +22,8 @@ It is a folder of static files with relative paths: any static host works, inclu
 ## Formats
 
 EPUB, MOBI, AZW3, FB2, CBZ, TXT and PDF. Copy-protected (DRM) store purchases can't be opened.
-PDFs and comics keep fixed pages: no text resizing, highlights, search or read aloud.
+PDFs open as flowing text, rebuilt on the device, with their original pages one switch away (Aa menu).
+Comics, scanned PDFs and original pages are fixed: no text resizing, highlights, search or read aloud.
 
 ## Layout
 

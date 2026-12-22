@@ -76,7 +76,7 @@ const draw = rects => {
 }
 
 export class Hold {
-    constructor({ overlayer, onselect, onstart, onfixed }) { Object.assign(this, { overlayer, onselect, onstart, onfixed }) }
+    constructor({ overlayer, onselect, onstart, onfixed, ontap }) { Object.assign(this, { overlayer, onselect, onstart, onfixed, ontap }) }
 
     clear() {
         this.range = null
@@ -88,7 +88,7 @@ export class Hold {
     }
 
     attach(doc) {
-        let start, timer, active = false, anchor, frame
+        let start, timer, active = false, anchor, frame, press
         const block = e => { if (e.cancelable) e.preventDefault(); e.stopPropagation() }
         const point = e => e.changedTouches[0] ?? e.touches[0]
         const begin = fixed => {
@@ -98,6 +98,8 @@ export class Hold {
         }
         doc.addEventListener('touchstart', e => {
             clearTimeout(timer)
+            const p = point(e)
+            press = e.touches.length === 1 && !active ? { x: p.clientX, y: p.clientY, t: Date.now(), target: e.target } : null
             if (active || e.touches.length !== 1 || visualViewport.scale > 1.01) { start = null; return }
             const t = point(e)
             start = { x: t.clientX, y: t.clientY }
@@ -125,6 +127,8 @@ export class Hold {
         }, { capture: true, passive: false })
 
         doc.addEventListener('touchmove', e => {
+            const moved = point(e)
+            if (press && Math.hypot(moved.clientX - press.x, moved.clientY - press.y) > SLOP) press = null
             if (active) {
                 block(e)
                 if (!anchor) return
@@ -147,7 +151,16 @@ export class Hold {
         const finish = e => {
             clearTimeout(timer)
             start = null
-            if (!active) return
+            if (!active) {
+                // Taps are read from the touch itself: iOS doesn't send clicks
+                // for plain page content. Links keep their normal click.
+                const tap = press
+                press = null
+                if (e.type !== 'touchend' || !tap || Date.now() - tap.t > HOLD_MS || tap.target.closest?.('a[href]')) return
+                if (e.cancelable) e.preventDefault()
+                this.ontap?.(tap.x, tap.y)
+                return
+            }
             block(e)
             active = false
             if (anchor && this.range?.toString().trim()) this.onselect(this.range.cloneRange())

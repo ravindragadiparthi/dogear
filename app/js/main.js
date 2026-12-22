@@ -20,7 +20,7 @@ const show = async name => {
     if (name === 'you') await renderYou(() => show('you'))
 }
 
-const openBook = async (id, cfi) => {
+const openBook = async (id, mark) => {
     $('#app').inert = true
     // set only once the book has opened, so a broken book can't trap you on launch
     localStorage.removeItem(LAST)
@@ -28,7 +28,7 @@ const openBook = async (id, cfi) => {
         await reader.open(id)
         if (!reader.isOpen) return
         localStorage.setItem(LAST, id)
-        if (cfi) await reader.jump(cfi)
+        if (mark) await reader.jumpTo(mark)
     } catch (e) {
         console.error(e)
         $('#app').inert = false

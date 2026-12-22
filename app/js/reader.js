@@ -3,9 +3,9 @@ import { Overlayer } from '../vendor/foliate/overlayer.js'
 import * as CFI from '../vendor/foliate/epubcfi.js'
 import * as db from './db.js'
 import { newId } from './ids.js'
-import { openBook } from './books.js'
+import { openBook, openPDFText } from './books.js'
 import { settings, saveSettings, THEMES, FONTS, SIZES, SPACINGS, MARGINS, COLORS } from './settings.js'
-import { h, iconButton, sheet, toast, hideToast, promptSheet, confirmSheet, percent, duration, dayKey, $ } from './util.js'
+import { h, icon, iconButton, sheet, toast, hideToast, promptSheet, confirmSheet, percent, duration, dayKey, $ } from './util.js'
 import { Speaker } from './speech.js'
 import { Hold } from './hold.js'
 
@@ -70,9 +70,12 @@ class Reader {
     #searchRun = 0
     #turnsSinceSearch = null
 
+    constructor() {
+        for (const type of ['resize', 'scroll']) visualViewport.addEventListener(type, () => this.chrome && this.#placeBars())
+    }
     get isOpen() { return !!this.view }
 
-    async open(id) {
+    async open(id, { fraction } = {}) {
         if (this.view) await this.close()
         const token = this.token = Symbol()
         this.meta = await db.get('books', id)
@@ -82,7 +85,16 @@ class Reader {
         document.body.classList.add('reading')
         this.applyTheme()
         try {
-            const book = await openBook(await db.getFile(this.meta))
+            const isPDF = this.meta.format === 'PDF'
+            let book = null
+            if (isPDF && this.meta.view !== 'pages') {
+                book = await openPDFText(this.meta, p => {
+                    if (this.token === token) this.loading.textContent = `Preparing the text… ${percent(p)}`
+                }).catch(e => { console.warn('Showing the original pages instead', e); return null })
+                this.noText = !book
+            }
+            this.mode = !isPDF ? '' : book ? 'text' : 'pages'
+            book ??= await openBook(await db.getFile(this.meta))
             if (this.token !== token) return book.destroy?.()
             this.book = book
             this.fixed = book.rendition?.layout === 'pre-paginated'
@@ -95,19 +107,24 @@ class Reader {
             await view.open(book)
             this.applyLayout()
             this.configureFor()
-            let start = this.meta.cfi
+            // text and page views of a PDF number their places differently
+            const sameView = !isPDF || (this.meta.cfiMode ?? 'pages') === this.mode
+            let start = sameView && fraction == null ? this.meta.cfi : null
+            const resume = fraction ?? (sameView ? null : this.meta.progress)
             // a finished book opens from the beginning, ready to read again
             if (this.meta.finished && this.meta.progress > 0.99) start = null
-            await view.init({ lastLocation: start, showTextStart: !start && this.fixed })
+            if (resume > 0 && resume < 0.99) await view.goToFraction(resume)
+            else await view.init({ lastLocation: start, showTextStart: !start && this.fixed })
             if (!view.lastLocation) await view.goTo(0)
             if (this.token !== token) return
             this.loading.hidden = true
             if (!localStorage.getItem('dogear:taught')) {
                 localStorage.setItem('dogear:taught', '1')
                 this.toggleChrome(true)
-                toast('Tap the sides to turn pages, the middle for controls, and the top-right corner to bookmark.')
+                toast('Tap the sides to turn pages, and the middle or top for controls and the way back to your library.')
             }
-            db.patch('books', id, b => b && { ...b, openedAt: Date.now() })
+            else this.#peek()
+            db.patch('books', id, b => b && { ...b, openedAt: Date.now(), fixed: this.fixed })
             this.#keepAwake()
         } catch (e) {
             await this.close()
@@ -117,6 +134,9 @@ class Reader {
 
     async close() {
         this.token = null
+        clearTimeout(this.peek)
+        this.peek = null
+        this.#unzoom()
         this.speaker?.stop()
         this.#countTime()
         this.#searchRun++
@@ -134,6 +154,14 @@ class Reader {
         this.wakeLock = null
     }
 
+    // Leaving a zoomed page mustn't leave the library zoomed in too.
+    #unzoom() {
+        if (visualViewport.scale <= 1.01) return
+        const meta = document.querySelector('meta[name=viewport]'), was = meta.content
+        meta.content = `${was}, maximum-scale=1`
+        setTimeout(() => { meta.content = was }, 300)
+    }
+
     // ---- interface -------------------------------------------------------
     #build() {
         this.stage = h('div', { class: 'stage' })
@@ -146,7 +174,7 @@ class Reader {
         this.speakButton = iconButton('speak', 'Read aloud', () => this.startSpeaking())
         this.searchButton = iconButton('search', 'Search in book', () => this.openSearch())
         this.top = h('header', { class: 'bar top' },
-            iconButton('back', 'Back to library', () => this.onexit?.()),
+            h('button', { class: 'library-button', 'aria-label': 'Back to library', onclick: () => this.onexit?.() }, icon('back'), 'Library'),
             this.titleEl, this.searchButton, this.speakButton,
             h('button', { class: 'icon-button aa', 'aria-label': 'Text and theme', title: 'Text and theme', onclick: () => this.openLook() }, 'Aa'),
             iconButton('list', 'Contents, bookmarks and notes', () => this.openContents()))
@@ -165,10 +193,28 @@ class Reader {
             this.loading, this.top, this.bottom, this.selectionBar, this.speechBar, this.dimmer)
         this.toggleChrome(false)
         // taps in the page margins, outside the book's own frame
-        this.stage.onclick = e => this.#tap(e.clientX)
+        this.stage.onclick = e => this.#tap(e.clientX, e.clientY)
     }
 
+    // Show the controls briefly as a book opens, so the way back is never hidden.
+    #peek() {
+        this.toggleChrome(true)
+        this.peek = setTimeout(() => this.toggleChrome(false), 3500)
+        this.#root.classList.add('peek')
+    }
+    // While zoomed in, keep the bars inside the part of the page you can see.
+    #placeBars() {
+        const v = visualViewport, s = this.#root.style
+        s.setProperty('--zx', `${v.offsetLeft}px`)
+        s.setProperty('--zy', `${v.offsetTop}px`)
+        s.setProperty('--zb', `${v.offsetTop + v.height - innerHeight}px`)
+        s.setProperty('--zs', 1 / v.scale)
+    }
     toggleChrome(show = !this.chrome) {
+        clearTimeout(this.peek)
+        this.peek = null
+        this.#root.classList.remove('peek')
+        this.#placeBars()
         this.chrome = show
         this.#root.classList.toggle('chrome', show)
         this.top.inert = this.bottom.inert = !show
@@ -216,13 +262,13 @@ class Reader {
         view.addEventListener('load', ({ detail: { doc, index } }) => this.#onPage(doc, index))
         view.addEventListener('relocate', ({ detail }) => this.#onRelocate(detail))
         view.addEventListener('create-overlay', ({ detail: { index } }) => {
-            for (const m of this.#marks) if (m.type === 'highlight' && m.index === index) this.#draw(m)
+            for (const m of this.#marks) if (m.type === 'highlight' && m.index === index && this.#here(m)) this.#draw(m)
         })
         view.addEventListener('draw-annotation', ({ detail: { draw, annotation } }) =>
             draw(Overlayer.highlight, { color: COLORS[annotation.color]?.css ?? COLORS.yellow.css }))
         view.addEventListener('show-annotation', ({ detail: { value } }) => {
             const mark = this.#marks.find(m => m.type === 'highlight' && m.cfi === value)
-            if (!mark || this.selected) return
+            if (!mark || this.selected || document.querySelector('dialog[open]')) return
             this.annotationHit = true
             this.openHighlight(mark)
         })
@@ -244,8 +290,22 @@ class Reader {
             overlayer: () => this.view?.renderer.getContents()[0]?.overlayer,
             onstart: () => { hideToast(); this.toggleChrome(false); this.selectionBar.hidden = true },
             onselect: range => { this.selected = { doc, index, range, text: range.toString().trim(), hold }; this.#offerSelection() },
-            onfixed: this.fixed ? () => toast('PDFs and comics have fixed pages, so they can’t be highlighted.') : null,
+            onfixed: this.fixed ? () => toast(this.mode && !this.noText ? 'To highlight, switch off Original pages in the Aa menu.' : 'This book is made of page images, so it can’t be highlighted.') : null,
         })
+        const tapAt = (cx, cy) => {
+            const frame = doc.defaultView?.frameElement
+            if (!frame) return
+            const box = frame.getBoundingClientRect(), k = box.width / (frame.offsetWidth || box.width)
+            this.#tap(box.left + cx * k, box.top + cy * k)
+        }
+        let touched = 0
+        hold.ontap = (x, y) => {
+            touched = Date.now()
+            const hit = !this.selected && this.view?.renderer.getContents()[0]?.overlayer?.hitTest({ x, y })[0]
+            const mark = hit && this.#marks.find(m => m.type === 'highlight' && m.cfi === hit)
+            if (mark) this.openHighlight(mark)
+            else tapAt(x, y)
+        }
         hold.attach(doc)
         doc.addEventListener('keydown', e => this.onkey(e))
         doc.addEventListener('pointerdown', () => {
@@ -253,16 +313,14 @@ class Reader {
         })
         doc.addEventListener('click', e => {
             if (e.target.closest?.('a[href]')) return
-            const frame = doc.defaultView?.frameElement
-            if (!frame) return
-            const box = frame.getBoundingClientRect()
-            const x = box.left + e.clientX * (box.width / (frame.offsetWidth || box.width))
+            // already handled as a touch
+            if (Date.now() - touched < 700) { this.annotationHit = false; return }
             this.annotationHit = false
             // highlights report their own taps right after this handler
             setTimeout(() => {
                 if (this.annotationHit) return
                 if (this.#hadSelection || doc.getSelection()?.toString()) return
-                this.#tap(x)
+                tapAt(e.clientX, e.clientY)
             })
         })
         let timer
@@ -309,12 +367,15 @@ class Reader {
         }, { passive: true })
     }
 
-    #tap(x) {
+    #tap(x, y = innerHeight / 2) {
         if (!this.view) return
         hideToast()
         if (!this.selectionBar.hidden) return this.#endSelection()
-        if (this.chrome) return this.toggleChrome(false)
-        if (visualViewport.scale > 1.01) return
+        const peeking = this.peek
+        if (this.chrome && !peeking) return this.toggleChrome(false)
+        // zoomed in, or near the top edge: always bring up the controls
+        if (visualViewport.scale > 1.01 || y < Math.max(70, innerHeight * 0.12)) return this.toggleChrome(true)
+        if (peeking) this.toggleChrome(false)
         const at = x / innerWidth
         if (settings.scroll && !this.fixed) return this.toggleChrome(true)
         if (at < 0.3) this.view.goLeft()
@@ -350,7 +411,7 @@ class Reader {
         const wasFinished = this.meta.finished
         Object.assign(this.meta, { cfi, progress, finished: wasFinished || atEnd })
         this.saving = db.patch('books', this.meta.id, b => b && {
-            ...b, cfi, progress, finished: b.finished || atEnd, chapter: detail.tocItem?.label?.trim() ?? '',
+            ...b, cfi, cfiMode: this.mode, progress, finished: b.finished || atEnd, chapter: detail.tocItem?.label?.trim() ?? '',
             locTotal: detail.location?.total ?? 0, openedAt: Date.now(),
         }).catch(e => { console.error(e); toast('Your place couldn’t be saved. Storage may be full.') })
         if (this.#turnsSinceSearch != null && ++this.#turnsSinceSearch > 2) {
@@ -440,12 +501,22 @@ class Reader {
         await this.view.goTo(target)
     }
 
+    // Marks made in the other view of a PDF are found by how far in they are.
+    #here(mark) { return !this.mode || (mark.mode ?? 'pages') === this.mode }
+    jumpTo(mark) { return this.jump(this.#here(mark) ? mark.cfi : { fraction: mark.fraction }) }
+    async switchView(view) {
+        const { id } = this.meta, { fraction } = this.location
+        await this.saving
+        await db.patch('books', id, b => b && { ...b, view })
+        await this.open(id, { fraction: Math.max(0, fraction - 0.001) })
+    }
+
     // ---- bookmarks -------------------------------------------------------
     #bookmarkHere() {
         const here = this.location?.cfi
         if (!here) return
         return this.#marks.find(m => {
-            if (m.type !== 'bookmark') return false
+            if (m.type !== 'bookmark' || !this.#here(m)) return false
             if (this.fixed) return m.index === this.location.section.current
             try {
                 return CFI.compare(m.cfi, CFI.collapse(here)) >= 0 && CFI.compare(m.cfi, CFI.collapse(here, true)) < 0
@@ -467,7 +538,7 @@ class Reader {
         const l = this.location
         const full = {
             id: newId(), bookId: this.meta.id, bookTitle: this.meta.title, author: this.meta.author,
-            chapter: l.tocItem?.label?.trim() ?? '', fraction: l.fraction ?? 0, created: Date.now(), note: '', ...mark,
+            chapter: l.tocItem?.label?.trim() ?? '', fraction: l.fraction ?? 0, created: Date.now(), note: '', mode: this.mode, ...mark,
         }
         this.#marks.push(full)
         try { await db.put('marks', full) }
@@ -608,8 +679,14 @@ class Reader {
                     oninput: e => { this.dimmer.style.opacity = e.target.value },
                     onchange: e => saveSettings({ dim: +e.target.value }),
                 })),
+                this.mode && !this.noText && h('label', { class: 'switch' }, h('span', {}, 'Original pages'),
+                    h('input', { type: 'checkbox', role: 'switch', checked: this.mode === 'pages', onchange: async e => {
+                        const view = e.target.checked ? 'pages' : 'text'
+                        panel.close()
+                        try { await this.switchView(view) } catch (err) { console.error(err); toast('The view couldn’t be changed') }
+                    } })),
                 toggle('Show the book’s colours', this.fixed ? 'colorFixed' : 'color'),
-                ...this.fixed ? [h('p', { class: 'hint' }, 'This book has fixed pages, so its text can’t be restyled.')] : [
+                ...this.fixed ? [h('p', { class: 'hint' }, this.mode && !this.noText ? 'Switch off Original pages to change the text and to highlight.' : 'This book has fixed pages, so its text can’t be restyled.')] : [
                     h('div', { class: 'size-row' },
                         h('button', { 'aria-label': 'Smaller text', disabled: settings.size === 0, onclick: () => change({ size: settings.size - 1 }) }, h('span', { class: 'a-small' }, 'A')),
                         h('output', {}, `Size ${settings.size + 1} of ${SIZES.length}`),
@@ -623,12 +700,13 @@ class Reader {
                     toggle('Justified text', 'justify'),
                     toggle('Slide between pages', 'animate'),
                     toggle('Continuous scrolling', 'scroll'),
-                ]])
+                ]].filter(Boolean))
             look.querySelectorAll('button, input')[focused]?.focus({ preventScroll: true })
         }
+        let panel = null
         render()
         this.toggleChrome(false)
-        sheet('Text and theme', look, { className: 'clear' })
+        panel = sheet('Text and theme', look, { className: 'clear' })
     }
 
     openContents() {
@@ -642,6 +720,7 @@ class Reader {
                 : h('span', {}, item.label?.trim() ?? ''),
             item.subitems?.length ? tocList(item.subitems) : null)))
         const sorted = type => this.#marks.filter(m => m.type === type).sort((a, b) => {
+            if (this.mode) return a.fraction - b.fraction
             try { return CFI.compare(a.cfi, b.cfi) } catch { return a.fraction - b.fraction }
         })
         const markList = (type, empty) => {
@@ -649,12 +728,12 @@ class Reader {
             if (!list.length) return h('p', { class: 'hint' }, empty)
             return h('ul', { class: 'marks' }, list.map(m => {
                 const row = h('li', { style: { '--c': COLORS[m.color]?.css ?? 'var(--fold)' } },
-                    h('button', { class: 'mark-go', onclick: () => go(m.cfi) },
+                    h('button', { class: 'mark-go', onclick: () => { s.close(); this.jumpTo(m) } },
                         h('span', { class: 'mark-text' }, m.text || `Page ${m.index + 1}`),
                         m.note && h('span', { class: 'note-text' }, m.note),
                         h('small', {}, [m.chapter, percent(m.fraction)].filter(Boolean).join(', '))),
                     iconButton('close', type === 'bookmark' ? 'Remove bookmark' : 'Delete highlight', async () => {
-                        if (type === 'highlight') await this.#draw(m, true)
+                        if (type === 'highlight' && this.#here(m)) await this.#draw(m, true)
                         await this.#deleteMark(m)
                         this.#updateLabels()
                         row.remove()

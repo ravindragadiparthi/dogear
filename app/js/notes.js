@@ -38,7 +38,7 @@ export const renderNotes = async onopen => {
             h('header', {}, h('div', {}, h('h2', {}, g.title), h('p', {}, g.author)),
                 h('button', { class: 'button quiet', onclick: () => exportNotes([g], `${g.title} notes`) }, 'Export')),
             h('ul', { class: 'marks' }, g.marks.map(m => h('li', { style: { '--c': COLORS[m.color]?.css } },
-                h('button', { class: 'mark-go', disabled: !owned.has(g.id), onclick: () => onopen(g.id, m.cfi) },
+                h('button', { class: 'mark-go', disabled: !owned.has(g.id), onclick: () => onopen(g.id, m) },
                     h('span', { class: 'mark-text' }, m.text), m.note && h('span', { class: 'note-text' }, m.note),
                     h('small', {}, [m.chapter, percent(m.fraction), !owned.has(g.id) && 'book not on this device'].filter(Boolean).join(', '))))))))
             : [h('p', { class: 'hint' }, `No notes match “${query}”.`)])

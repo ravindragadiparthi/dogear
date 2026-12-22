@@ -26,6 +26,18 @@ export const openBook = async file => {
     })
     return book
 }
+// PDFs open as flowing text when they contain any; scans stay as pages.
+export const openPDFText = async (book, onprogress) => {
+    const { extractPDF, bookFromText, VERSION } = await import('./pdftext.js')
+    const key = `text:${book.id}`
+    let text = await db.kv(key)
+    if (text?.version !== VERSION) {
+        text = await extractPDF(new Uint8Array(await (await db.getFile(book)).arrayBuffer()), onprogress)
+        // kept so the book opens at once next time, and highlights stay put
+        if (text) await db.setKv(key, text).catch(e => console.warn('Text not kept', e))
+    }
+    return text && bookFromText(text, book)
+}
 // Books that set type in px or pt would ignore the reader's text size.
 const relativeFontSizes = text => text.replace(/(font-size\s*:\s*)(\d*\.?\d+)(px|pt)/gi,
     (_, prop, n, unit) => `${prop}${+(n / (unit.toLowerCase() === 'px' ? 16 : 12)).toFixed(3)}rem`)

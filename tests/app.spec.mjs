@@ -30,7 +30,7 @@ const open = async (page, title) => {
 const tap = async (page, fx, fy = 0.5) => { const { width, height } = page.viewportSize(); await page.mouse.click(width * fx, height * fy); await page.waitForTimeout(450) }
 const next = page => tap(page, 0.9), prev = page => tap(page, 0.08), middle = page => tap(page, 0.5)
 const at = page => page.evaluate(async () => { const { reader } = await import('./js/reader.js'); await reader.saving; return { cfi: reader.location.cfi, fraction: reader.location.fraction, section: reader.location.section.current, text: reader.location.range?.toString().replace(/\s+/g, ' ').trim().slice(0, 60) } })
-const showChrome = async page => { if (!await page.locator('#reader.chrome').count()) await middle(page); await expect(page.locator('#reader.chrome')).toBeVisible() }
+const showChrome = async page => { if (!await page.locator('#reader.chrome:not(.peek)').count()) await middle(page); await expect(page.locator('#reader.chrome')).toBeVisible() }
 const closeSheet = async page => { await page.locator('dialog [aria-label=Close]').click(); await expect(page.locator('dialog')).toHaveCount(0) }
 const goto = async (page, target) => { await page.evaluate(async t => { const { reader } = await import('./js/reader.js'); await reader.jump(t) }, target); await page.waitForTimeout(300) }
 // press, hold and drag across the first words of a paragraph on screen
@@ -158,7 +158,7 @@ test('search, footnote, contents and going back', async ({ page, fx }) => {
         ;[...doc.querySelectorAll('a')].find(a => a.getAttributeNS('http://www.idpf.org/2007/ops', 'type') === 'noteref').click()
     })
     await expect(page.locator('.footnote')).not.toBeEmpty(); await closeSheet(page)
-    if (!await page.locator('#reader.chrome').count()) await showChrome(page)
+    await showChrome(page)
     await page.getByLabel('Contents, bookmarks').click()
     await page.locator('.toc button').nth(6).click(); await page.waitForTimeout(600)
     expect((await at(page)).section).toBeGreaterThan(2)

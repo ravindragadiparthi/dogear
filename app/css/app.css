@@ -196,7 +196,11 @@ select { width: auto; -webkit-appearance: none; appearance: none; padding-right:
 .bar { position: absolute; left: 0; right: 0; z-index: 3; background: var(--page); opacity: 0; pointer-events: none; transition: transform .2s, opacity .2s; }
 .bar.top { top: 0; padding: var(--top) calc(var(--right) + .3rem) .2rem calc(var(--left) + .3rem); display: flex; align-items: center; transform: translateY(-100%); box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 18%, transparent); }
 .bar.bottom { bottom: 0; padding: .7rem calc(var(--right) + 1.3rem) calc(var(--bottom) + .8rem) calc(var(--left) + 1.3rem); display: grid; gap: .3rem; justify-items: center; transform: translateY(100%); box-shadow: 0 -1px 0 color-mix(in srgb, var(--ink) 18%, transparent); }
-.chrome .bar { transform: none; opacity: 1; pointer-events: auto; }
+.chrome .bar { opacity: 1; pointer-events: auto; }
+.chrome .bar.top { transform: translate(var(--zx, 0), var(--zy, 0)) scale(var(--zs, 1)); transform-origin: 0 0; }
+.chrome .bar.bottom { transform: translate(var(--zx, 0), var(--zb, 0)) scale(var(--zs, 1)); transform-origin: 0 100%; }
+.library-button { display: flex; align-items: center; min-height: 44px; padding-right: .8rem; font-weight: 600; flex: none; }
+.stage { cursor: pointer; }
 .chrome .corner { display: none; }
 .bar-title { flex: 1; min-width: 0; font: 600 1rem var(--book); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aa { font: 600 1.2rem var(--book); }
