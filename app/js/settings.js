@@ -29,6 +29,7 @@ const DEFAULTS = {
     theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dusk' : 'white',
     font: 'literata', size: 3, spacing: 'normal', margin: 'normal',
     justify: true, columns: 'auto', animate: true, scroll: false, dim: 0,
+    color: false, colorFixed: true, // black and white like e-ink; PDFs and comics keep their colour
     footer: 'location', speechRate: 1, sort: 'recent', goal: 20,
     secsPerLoc: 4.5, // seconds per location; learned as you read
 }
@@ -38,6 +39,7 @@ const VALID = {
     size: v => Number.isInteger(v) && v >= 0 && v < SIZES.length,
     spacing: v => has(SPACINGS, v), margin: v => has(MARGINS, v),
     justify: v => typeof v === 'boolean', animate: v => typeof v === 'boolean', scroll: v => typeof v === 'boolean',
+    color: v => typeof v === 'boolean', colorFixed: v => typeof v === 'boolean',
     columns: v => ['auto', 'one'].includes(v),
     dim: v => v >= 0 && v <= 0.7, footer: v => ['location', 'chapter', 'book', 'none'].includes(v),
     speechRate: v => v >= 0.5 && v <= 3, sort: v => ['recent', 'title', 'author', 'added'].includes(v),

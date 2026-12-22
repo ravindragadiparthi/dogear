@@ -7,6 +7,7 @@ import { openBook } from './books.js'
 import { settings, saveSettings, THEMES, FONTS, SIZES, SPACINGS, MARGINS, COLORS } from './settings.js'
 import { h, iconButton, sheet, toast, hideToast, promptSheet, confirmSheet, percent, duration, dayKey, $ } from './util.js'
 import { Speaker } from './speech.js'
+import { Hold } from './hold.js'
 
 // Book pages live in blob: frames, which some browsers keep outside the service
 // worker, so font files are fetched here and passed in as blob: URLs instead.
@@ -40,9 +41,10 @@ const bookCSS = () => {
         --overlayer-highlight-blend-mode: ${t.dark ? 'normal' : 'multiply'};
     }
     body { color: inherit !important; background: transparent !important; }
-    ${t.dark ? `body *:not(img, svg, svg *, video) { color: inherit !important; background-color: transparent !important; border-color: ${t.fg}55 !important; }` : ''}
+    ${t.dark || !settings.color ? `body *:not(img, svg, svg *, video) { color: inherit !important; background-color: transparent !important; border-color: ${t.fg}55 !important; }` : ''}
     ${font ? `body, body *:not(pre, pre *, code, code *, kbd, samp, svg, svg *, math, math *) { font-family: ${font} !important; }` : ''}
-    body a:any-link { color: ${t.link} !important; }
+    ${settings.color ? `body a:any-link { color: ${t.link} !important; }` : 'img, svg, video { filter: grayscale(1); }'}
+    @media (pointer: coarse) { html, body, body * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; } }
     p, li, blockquote, dd {
         line-height: ${SPACINGS[settings.spacing]} !important;
         hanging-punctuation: allow-end last; widows: 2; orphans: 2;
@@ -194,6 +196,7 @@ class Reader {
         const r = this.view?.renderer
         if (!r) return
         this.#root.classList.toggle('scrolled', settings.scroll && !this.fixed)
+        this.#root.classList.toggle('mono', !!this.fixed && !settings.colorFixed)
         if (this.fixed) return
         r.setAttribute('gap', `${MARGINS[settings.margin]}%`)
         r.setAttribute('margin', '44px')
@@ -218,9 +221,10 @@ class Reader {
         view.addEventListener('draw-annotation', ({ detail: { draw, annotation } }) =>
             draw(Overlayer.highlight, { color: COLORS[annotation.color]?.css ?? COLORS.yellow.css }))
         view.addEventListener('show-annotation', ({ detail: { value } }) => {
-            this.annotationHit = true
             const mark = this.#marks.find(m => m.type === 'highlight' && m.cfi === value)
-            if (mark) this.openHighlight(mark)
+            if (!mark || this.selected) return
+            this.annotationHit = true
+            this.openHighlight(mark)
         })
         view.addEventListener('link', e => {
             if (this.#tryFootnote(e)) return
@@ -236,6 +240,13 @@ class Reader {
     }
 
     #onPage(doc, index) {
+        const hold = new Hold({
+            overlayer: () => this.view?.renderer.getContents()[0]?.overlayer,
+            onstart: () => { hideToast(); this.toggleChrome(false); this.selectionBar.hidden = true },
+            onselect: range => { this.selected = { doc, index, range, text: range.toString().trim(), hold }; this.#offerSelection() },
+            onfixed: this.fixed ? () => toast('PDFs and comics have fixed pages, so they can’t be highlighted.') : null,
+        })
+        hold.attach(doc)
         doc.addEventListener('keydown', e => this.onkey(e))
         doc.addEventListener('pointerdown', () => {
             this.#hadSelection = !!doc.getSelection()?.toString()
@@ -332,6 +343,7 @@ class Reader {
         this.location = detail
         this.#countTime(previous)
         this.#updateLabels()
+        if (this.selected?.hold && previous?.cfi !== detail.cfi) this.#endSelection()
         const { cfi, fraction } = detail
         const atEnd = this.fixed ? fraction >= 0.999 : this.view.renderer.atEnd || fraction >= 0.999
         const progress = atEnd ? 1 : fraction ?? 0
@@ -471,12 +483,16 @@ class Reader {
     #draw(m, remove) { return this.view.addAnnotation({ value: m.cfi, color: m.color }, remove) }
 
     #onSelection(doc, index) {
-        if (!this.view || this.fixed) return
+        if (!this.view || this.fixed || this.selected?.hold) return
         const sel = doc.getSelection()
         const text = sel?.toString().trim()
         if (!text || !sel.rangeCount) { this.selectionBar.hidden = true; return }
         const range = sel.getRangeAt(0).cloneRange()
         this.selected = { doc, index, range, text }
+        this.#offerSelection()
+    }
+    #offerSelection() {
+        const { text } = this.selected
         this.toggleChrome(false)
         this.selectionBar.replaceChildren(
             ...Object.entries(COLORS).map(([key, c]) => h('button', {
@@ -490,6 +506,7 @@ class Reader {
     }
     #endSelection() {
         this.selectionBar.hidden = true
+        this.selected?.hold?.clear()
         this.selected?.doc.getSelection()?.removeAllRanges()
         this.selected = null
     }
@@ -591,6 +608,7 @@ class Reader {
                     oninput: e => { this.dimmer.style.opacity = e.target.value },
                     onchange: e => saveSettings({ dim: +e.target.value }),
                 })),
+                toggle('Show the book’s colours', this.fixed ? 'colorFixed' : 'color'),
                 ...this.fixed ? [h('p', { class: 'hint' }, 'This book has fixed pages, so its text can’t be restyled.')] : [
                     h('div', { class: 'size-row' },
                         h('button', { 'aria-label': 'Smaller text', disabled: settings.size === 0, onclick: () => change({ size: settings.size - 1 }) }, h('span', { class: 'a-small' }, 'A')),

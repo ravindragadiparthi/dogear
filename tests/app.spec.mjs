@@ -33,17 +33,18 @@ const at = page => page.evaluate(async () => { const { reader } = await import('
 const showChrome = async page => { if (!await page.locator('#reader.chrome').count()) await middle(page); await expect(page.locator('#reader.chrome')).toBeVisible() }
 const closeSheet = async page => { await page.locator('dialog [aria-label=Close]').click(); await expect(page.locator('dialog')).toHaveCount(0) }
 const goto = async (page, target) => { await page.evaluate(async t => { const { reader } = await import('./js/reader.js'); await reader.jump(t) }, target); await page.waitForTimeout(300) }
-// drag-select the first words of the paragraph on screen
+// press, hold and drag across the first words of a paragraph on screen
 const selectText = page => page.evaluate(async () => {
     const { reader } = await import('./js/reader.js')
     const { doc } = reader.view.renderer.getContents()[0]
-    const r = reader.location.range
-    const w = doc.createTreeWalker(r.commonAncestorContainer.nodeType === 3 ? doc.body : r.commonAncestorContainer, 4)
+    const seen = reader.location.range, w = doc.createTreeWalker(doc.body, 4)
     let n
-    while ((n = w.nextNode())) if (r.intersectsNode(n) && n.nodeValue.trim().length > 60 && n.parentElement.closest('p')) break
-    const s = doc.createRange(); s.setStart(n, 0); s.setEnd(n, 40)
-    doc.getSelection().removeAllRanges(); doc.getSelection().addRange(s)
-    return s.toString()
+    while ((n = w.nextNode())) if (seen.comparePoint(n, 0) === 0 && n.nodeValue.trim().length > 60 && n.parentElement.closest('p')) break
+    const at = i => { const r = doc.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); return { clientX: b.left + b.width / 2, clientY: b.top + b.height / 2, screenX: 0, screenY: 0 } }
+    const fire = (type, t) => { const e = new Event(type, { bubbles: true, cancelable: true }); e.touches = type === 'touchend' ? [] : [t]; e.changedTouches = [t]; n.parentElement.dispatchEvent(e) }
+    const wait = ms => new Promise(r => setTimeout(r, ms))
+    fire('touchstart', at(1)); await wait(500); fire('touchmove', at(35)); await wait(100); fire('touchend', at(35))
+    return reader.selected.text
 })
 const NOVEL = 'The Harbour Ledger'
 
@@ -278,4 +279,33 @@ test('reads aloud and moves through sentences', async ({ page, fx }) => {
     const n = await page.evaluate(() => __said.length); await page.waitForTimeout(400)
     expect(await page.evaluate(() => __said.length)).toBe(n)
     await page.getByLabel('Stop reading aloud').click(); await expect(page.locator('.speech-bar')).toBeHidden()
+})
+
+test('press and hold works with the page geometry of every engine', async ({ page, fx }) => {
+    await add(page, fx, 'novel.epub'); await open(page, NOVEL); await goto(page, 3)
+    const text = await page.evaluate(async () => {
+        const { reader } = await import('./js/reader.js')
+        const { doc } = reader.view.renderer.getContents()[0]
+        const n = doc.querySelector('p').firstChild
+        const at = i => { const r = doc.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); return { clientX: b.left + b.width / 2, clientY: b.top + b.height / 2, screenX: 0, screenY: 0 } }
+        const fire = (type, t) => { const e = new Event(type, { bubbles: true, cancelable: true }); e.touches = type === 'touchend' ? [] : [t]; e.changedTouches = [t]; doc.body.dispatchEvent(e) }
+        const wait = ms => new Promise(r => setTimeout(r, ms))
+        fire('touchstart', at(5)); await wait(500); fire('touchmove', at(40)); await wait(100); fire('touchend', at(40))
+        return { want: n.nodeValue.slice(0, 45), got: reader.selected.text }
+    })
+    expect(text.got.length).toBeGreaterThan(30); expect(text.want).toContain(text.got.slice(0, 30))
+    await page.getByLabel('Highlight in green').click()
+    expect(await page.evaluate(async () => (await (await import('./js/db.js')).all('marks')).length)).toBe(1)
+})
+
+test('books are black and white until their colours are switched on', async ({ page, fx }) => {
+    await add(page, fx, 'novel.epub'); await open(page, NOVEL); await goto(page, 3)
+    const look = () => page.evaluate(async () => {
+        const { reader } = await import('./js/reader.js'); const { doc } = reader.view.renderer.getContents()[0]
+        const p = doc.querySelector('p'); p.style.color = 'red'
+        const i = p.appendChild(doc.createElement('img')); const out = [getComputedStyle(p).color, getComputedStyle(i).filter]; i.remove(); return out
+    })
+    expect(await look()).toEqual(['rgb(20, 23, 31)', 'grayscale(1)'])
+    await showChrome(page); await page.locator('.aa').click(); await page.getByLabel('Show the book’s colours').click(); await closeSheet(page)
+    expect(await look()).toEqual(['rgb(255, 0, 0)', 'none'])
 })

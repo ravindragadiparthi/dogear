@@ -178,7 +178,9 @@ select { width: auto; -webkit-appearance: none; appearance: none; padding-right:
 .stage { position: absolute; inset: var(--top) var(--right) var(--bottom) var(--left); }
 .stage foliate-view { display: block; width: 100%; height: 100%; }
 #reader.fixed .stage { bottom: calc(var(--bottom) + 30px); top: calc(var(--top) + 6px); }
-#reader.fixed.dark .stage foliate-view::part(filter) { filter: brightness(.85); }
+#reader.mono .stage foliate-view::part(filter) { filter: grayscale(1); }
+#reader.mono.dark .stage foliate-view::part(filter) { filter: grayscale(1) brightness(.85); }
+#reader.fixed.dark:not(.mono) .stage foliate-view::part(filter) { filter: brightness(.85); }
 .loading { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--book); }
 .running-head, .foot-left, .foot-right { position: absolute; font-size: .8rem; line-height: 44px; height: 44px; opacity: .68; white-space: nowrap; }
 .running-head { top: var(--top); left: calc(var(--left) + 64px); right: calc(var(--right) + 64px); text-align: center; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

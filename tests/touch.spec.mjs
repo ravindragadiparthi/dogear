@@ -26,7 +26,7 @@ const setup = async (page, name, title) => {
 }
 const at = page => page.evaluate(async () => (await import('./js/reader.js')).reader.location.fraction)
 
-test('swiping turns exactly one page, and not while text is selected', async ({ page }) => {
+test('swiping turns exactly one page', async ({ page }) => {
     const swipe = await setup(page, 'novel.epub', 'The Harbour Ledger')
     await page.evaluate(async () => (await import('./js/reader.js')).reader.view.goTo(3)); await page.waitForTimeout(400)
     const start = await at(page)
@@ -36,20 +36,36 @@ test('swiping turns exactly one page, and not while text is selected', async ({ 
     await swipe(80, 330); expect(await at(page)).toBeCloseTo(start, 5)
     await swipe(330, 80); expect(await at(page)).toBeCloseTo(tapped, 5)
     await expect(page.locator('#reader.chrome')).toHaveCount(0)
-    await page.evaluate(async () => {
-        const { reader } = await import('./js/reader.js')
-        const { doc } = reader.view.renderer.getContents()[0]
-        const seen = reader.location.range, walker = doc.createTreeWalker(doc.body, 4)
-        let n
-        while ((n = walker.nextNode())) if (seen.comparePoint(n, 0) === 0 && n.nodeValue.trim().length > 30) break
-        const r = doc.createRange(); r.setStart(n, 0); r.setEnd(n, 20)
-        doc.getSelection().removeAllRanges(); doc.getSelection().addRange(r)
-    })
-    await expect(page.locator('.selection-bar')).toBeVisible()
-    await swipe(330, 80); expect(await at(page)).toBeCloseTo(tapped, 5)
 })
 test('swiping turns PDF pages', async ({ page }) => {
     const swipe = await setup(page, 'sample.pdf', 'Dogear sample PDF')
     await swipe(330, 80); await expect(page.locator('.foot-left')).toHaveText('Page 2 of 3')
     await swipe(80, 330); await expect(page.locator('.foot-left')).toHaveText('Page 1 of 3')
+})
+
+test('pressing and holding selects a word, dragging extends it, and a colour saves it', async ({ page }) => {
+    await setup(page, 'novel.epub', 'The Harbour Ledger')
+    await page.evaluate(async () => (await import('./js/reader.js')).reader.view.goTo(3)); await page.waitForTimeout(500)
+    const before = await at(page)
+    const cdp = await page.context().newCDPSession(page)
+    const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    const spot = await page.evaluate(async () => {
+        const { doc } = (await import('./js/reader.js')).reader.view.renderer.getContents()[0]
+        const f = doc.defaultView.frameElement.getBoundingClientRect(), n = doc.querySelector('p').firstChild
+        const box = i => { const r = doc.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); return [f.left + b.left + b.width / 2, f.top + b.top + b.height / 2] }
+        return { a: box(5), b: box(60) }
+    })
+    await send('touchStart', ...spot.a); await page.waitForTimeout(150)
+    await send('touchMove', spot.a[0] + 3, spot.a[1] + 2); await page.waitForTimeout(450)
+    for (let i = 1; i <= 6; i++) { await send('touchMove', spot.a[0] + (spot.b[0] - spot.a[0]) * i / 6, spot.a[1] + (spot.b[1] - spot.a[1]) * i / 6); await page.waitForTimeout(30) }
+    await send('touchEnd')
+    await expect(page.locator('.selection-bar')).toBeVisible()
+    expect(await at(page)).toBeCloseTo(before, 6)
+    await page.waitForTimeout(500)
+    await page.getByLabel('Highlight in blue').tap()
+    await expect(page.locator('.selection-bar')).toBeHidden()
+    const [mark] = await page.evaluate(async () => (await import('./js/db.js')).all('marks'))
+    expect(mark.color).toBe('blue'); expect(mark.text.split(' ').length).toBeGreaterThan(6)
+    await page.locator('body').evaluate(() => {}); await page.touchscreen.tap(...spot.a)
+    await expect(page.locator('dialog .quote')).toHaveText(mark.text)
 })
