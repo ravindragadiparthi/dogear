@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900" width="600" height="900">
+<rect width="600" height="900" fill="#1D2B4F"/>
+<!-- a page with its top-right corner folded down -->
+<path d="M110 130 H390 L490 230 V590 H110 Z" fill="#FBFCFE"/>
+<path d="M390 130 L490 230 H390 Z" fill="#F2B705"/>
+<g stroke="#1D2B4F" stroke-width="10" stroke-linecap="round" opacity="0.35">
+<path d="M160 290 H440 M160 340 H420 M160 390 H440 M160 440 H380 M160 490 H430 M160 540 H300"/>
+</g>
+<g fill="#FBFCFE" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif">
+<text x="300" y="700" font-size="52">The</text>
+<text x="300" y="778" font-size="82" font-weight="bold">Dogear Guide</text>
+</g>
+<rect x="260" y="818" width="80" height="6" fill="#F2B705"/>
+</svg>
