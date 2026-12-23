@@ -27,9 +27,10 @@ const loadFaces = async key => {
     faces.set(key, css.join('\n'))
 }
 
+const MARKER = '/* dogear */'
 const bookCSS = () => {
     const t = THEMES[settings.theme], font = FONTS[settings.font].css
-    return `${faces.get(settings.font) ?? ''}
+    return `${MARKER}${faces.get(settings.font) ?? ''}
     @namespace epub "http://www.idpf.org/2007/ops";
     html {
         color-scheme: ${t.dark ? 'dark' : 'light'};
@@ -50,16 +51,31 @@ const bookCSS = () => {
         hanging-punctuation: allow-end last; widows: 2; orphans: 2;
     }
     p, li, dd {
-        ${settings.justify ? 'text-align: justify;' : 'text-align: start !important;'}
-        -webkit-hyphens: ${settings.justify ? 'auto' : 'manual'}; hyphens: ${settings.justify ? 'auto' : 'manual'};
+        ${settings.justify ? 'text-align: justify;' : ''}
+        -webkit-hyphens: auto; hyphens: auto;
+        -webkit-hyphenate-limit-before: 3; -webkit-hyphenate-limit-after: 3; hyphenate-limit-chars: 6 3 3;
     }
+    ${settings.justify ? '' : '[data-dogear-justified] { text-align: start !important; }'}
+    h1, h2, h3, h4, h5, h6 { line-height: 1.25; text-wrap: balance; -webkit-hyphens: manual; hyphens: manual; }
     [align="left"] { text-align: left; } [align="right"] { text-align: right; } [align="center"] { text-align: center; }
-    pre { white-space: pre-wrap !important; }
+    pre { white-space: pre-wrap !important; overflow-wrap: anywhere; font-size: .82em; line-height: 1.4; text-align: start; }
+    ${t.dark ? 'img.drawn { filter: grayscale(1) invert(.88); }' : ''}
     img, svg { max-width: 100%; }
     aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="rearnote"] { display: none; }
     ::selection { background: #F2B70577; }`
 }
 
+
+// Finds the text the book itself justifies, so it can be set ragged while
+// centred and right-aligned lines stay where the author put them.
+const markJustified = doc => {
+    const ours = [...doc.querySelectorAll('style')].filter(s => s.textContent.startsWith(MARKER))
+    for (const s of ours) s.disabled = true
+    const found = [...doc.body?.querySelectorAll('p, li, dd, div, blockquote, section') ?? []]
+        .filter(el => doc.defaultView.getComputedStyle(el).textAlign === 'justify')
+    for (const el of found) el.dataset.dogearJustified = ''
+    for (const s of ours) s.disabled = false
+}
 
 class Reader {
     #root = $('#reader')
@@ -246,7 +262,8 @@ class Reader {
         if (this.fixed) return
         r.setAttribute('gap', `${MARGINS[settings.margin]}%`)
         r.setAttribute('margin', '44px')
-        r.setAttribute('max-inline-size', '720px')
+        // lines stay a comfortable length whatever the text size
+        r.setAttribute('max-inline-size', `${Math.min(760, Math.max(420, SIZES[settings.size] * 34))}px`)
         r.setAttribute('max-column-count', settings.columns === 'one' ? '1' : '2')
         const flow = settings.scroll ? 'scrolled' : 'paginated'
         if (r.getAttribute('flow') !== flow) r.setAttribute('flow', flow)
@@ -286,6 +303,7 @@ class Reader {
     }
 
     #onPage(doc, index) {
+        if (!this.fixed) markJustified(doc)
         const hold = new Hold({
             overlayer: () => this.view?.renderer.getContents()[0]?.overlayer,
             onstart: () => { hideToast(); this.toggleChrome(false); this.selectionBar.hidden = true },

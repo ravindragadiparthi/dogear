@@ -309,3 +309,25 @@ test('books are black and white until their colours are switched on', async ({ p
     await showChrome(page); await page.locator('.aa').click(); await page.getByLabel('Show the book’s colours').click(); await closeSheet(page)
     expect(await look()).toEqual(['rgb(255, 0, 0)', 'none'])
 })
+
+test('type starts at a comfortable size, and old saved defaults move to it', async ({ page, fx }) => {
+    await add(page, fx, 'novel.epub')
+    const saved = v => page.evaluate(async v => (await import('./js/db.js')).setKv('settings', v), v)
+    const now = () => page.evaluate(async () => { const s = await import('./js/settings.js'); return { px: s.SIZES[s.settings.size], justify: s.settings.justify, theme: s.settings.theme } })
+    const old = { theme: 'dusk', font: 'literata', size: 3, spacing: 'normal', margin: 'normal', justify: true }
+    const px = await page.evaluate(() => Math.min(screen.width, screen.height) < 600 ? 15 : 18)
+    await saved(old); await page.reload(); await expect(page.locator('.book').first()).toBeVisible()
+    expect(await now()).toEqual({ px, justify: false, theme: 'dusk' })
+    await saved({ ...old, size: 7 }); await page.reload(); await expect(page.locator('.book').first()).toBeVisible()
+    expect((await now()).px).toBe(30)
+    await saved(old); await page.reload(); await expect(page.locator('.book').first()).toBeVisible()
+    await open(page, NOVEL); await goto(page, 3)
+    const { chars, lines, align } = await page.evaluate(async () => {
+        const { reader } = await import('./js/reader.js'); const { doc } = reader.view.renderer.getContents()[0]
+        const p = [...doc.querySelectorAll('p')].sort((a, b) => b.textContent.length - a.textContent.length)[0], c = getComputedStyle(p)
+        const r = doc.createRange(); r.selectNodeContents(p)
+        const height = [...r.getClientRects()].reduce((a, x) => a.add(`${Math.round(x.left / 400)}:${Math.round(x.top / 8)}`), new Set()).size
+        return { chars: p.textContent.length / height, lines: (innerHeight - 88) / parseFloat(c.lineHeight), align: c.textAlign }
+    })
+    expect(chars).toBeGreaterThan(33); expect(chars).toBeLessThan(80); expect(lines).toBeGreaterThan(25); expect(align).not.toBe('justify')
+})

@@ -130,3 +130,22 @@ test('the way out works on fixed pages without clicks, and while zoomed in', asy
     await page.evaluate(() => document.querySelector('.library-button').click())
     await expect(page.locator('#reader')).toBeHidden(); await expect(page.locator('.current h2')).toBeVisible()
 })
+
+test('a technical PDF keeps its code, diagrams and contents lines', async ({ page, context }) => {
+    const p = await context.newPage(), prose = 'The service publishes an event whenever the order changes state, and every consumer keeps a copy of the data. '
+    await p.setContent(`<title>Service Notes</title><body style="font:11pt Georgia"><h1>contents</h1>${[1, 2, 3, 4, 5, 6].map(i => `<div>${i}.1 Designing part ${i} ${i * 30}</div><div><i>Using push-based configuration ${i * 30 + 2}</i></div>`).join('')}
+        <h1 style="break-before:page">Events</h1><p>${prose.repeat(5)}</p><pre style="font:9pt Courier New">class Orders {\n    void approve() {\n        publish();\n    }\n\n    int id;\n}</pre><p>${prose.repeat(4)}</p>
+        <svg width="460" height="150" font-size="12">${[0, 1, 2].map(i => `<rect x="${10 + i * 155}" y="20" width="110" height="60" fill="#eef" stroke="#000"/><text x="${22 + i * 155}" y="54">Label ${i}</text><path d="M${60 + i * 155} 80v40h30" fill="none" stroke="#000"/>`).join('')}</svg><p>${prose.repeat(6)}</p>`)
+    const path = join(mkdtempSync(join(tmpdir(), 'dogear-')), 'tech.pdf')
+    await p.pdf({ path, format: 'A5', margin: { top: '60px', bottom: '60px', left: '50px', right: '50px' } }); await p.close()
+    await page.addInitScript(() => localStorage.setItem('dogear:taught', '1'))
+    await page.goto('/'); await expect(page.locator('.book')).toHaveCount(1)
+    await page.setInputFiles('#file-input', path); await expect(page.locator('.book')).toHaveCount(2)
+    await page.locator('.shelf .book-open').first().tap(); await expect(page.locator('.foot-left')).toHaveText(/Page/, { timeout: 20000 })
+    const out = await page.evaluate(async () => {
+        const { reader } = await import('./js/reader.js'), docs = await Promise.all(reader.book.sections.map(s => s.createDocument()))
+        const all = q => docs.flatMap(d => [...d.querySelectorAll(q)])
+        return { code: all('pre').map(x => x.textContent), drawn: all('img.drawn').length, labels: all('p, h1, h2, h3').filter(x => /Label/.test(x.textContent)).length, entries: all('p').filter(x => /^\d\.1 Designing part \d \d+$/.test(x.textContent.trim())).length }
+    })
+    expect(out).toEqual({ code: ['class Orders {\n    void approve() {\n        publish();\n    }\n\n    int id;\n}'], drawn: 1, labels: 0, entries: 6 })
+})

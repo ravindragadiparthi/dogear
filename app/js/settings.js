@@ -15,8 +15,11 @@ export const FONTS = {
     system: { label: 'San Francisco', css: 'system-ui, sans-serif' },
     book: { label: 'Book’s own', css: null },
 }
-export const SIZES = [14, 16, 18, 20, 22, 24, 27, 30, 34, 40, 48]
-export const SPACINGS = { tight: 1.3, normal: 1.55, loose: 1.85 }
+export const SIZES = [12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 27, 30, 34, 40, 48]
+export const SPACINGS = { tight: 1.25, normal: 1.4, loose: 1.7 }
+// A phone is held closer than a tablet, so it starts with smaller type:
+// about 45 characters a line on either.
+const phone = Math.min(screen.width, screen.height) < 600
 export const MARGINS = { narrow: 5, normal: 9, wide: 15 }
 export const COLORS = {
     yellow: { label: 'Yellow', css: '#F5C518' },
@@ -26,15 +29,17 @@ export const COLORS = {
 }
 
 const DEFAULTS = {
+    v: 2,
     theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dusk' : 'white',
-    font: 'literata', size: 3, spacing: 'normal', margin: 'normal',
-    justify: true, columns: 'auto', animate: true, scroll: false, dim: 0,
+    font: 'literata', size: SIZES.indexOf(phone ? 15 : 18), spacing: 'normal', margin: 'normal',
+    justify: false, columns: 'auto', animate: true, scroll: false, dim: 0,
     color: false, colorFixed: true, // black and white like e-ink; PDFs and comics keep their colour
     footer: 'location', speechRate: 1, sort: 'recent', goal: 20,
     secsPerLoc: 4.5, // seconds per location; learned as you read
 }
 const has = (o, k) => Object.hasOwn(o, k)
 const VALID = {
+    v: v => v === 2,
     theme: v => has(THEMES, v), font: v => has(FONTS, v),
     size: v => Number.isInteger(v) && v >= 0 && v < SIZES.length,
     spacing: v => has(SPACINGS, v), margin: v => has(MARGINS, v),
@@ -45,8 +50,20 @@ const VALID = {
     speechRate: v => v >= 0.5 && v <= 3, sort: v => ['recent', 'title', 'author', 'added'].includes(v),
     goal: v => v >= 1 && v <= 600, secsPerLoc: v => v >= 0.5 && v <= 30,
 }
-export const cleanSettings = raw => Object.fromEntries(Object.entries(DEFAULTS)
-    .map(([k, d]) => [k, raw && has(raw, k) && VALID[k](raw[k]) ? raw[k] : d]))
+// Version 1 started at 20px and justified. Move those defaults to the new ones,
+// and keep any other size someone picked.
+const SIZES_V1 = [14, 16, 18, 20, 22, 24, 27, 30, 34, 40, 48]
+const upgrade = raw => {
+    if (!raw || raw.v === 2) return raw
+    const { size, justify, ...rest } = raw
+    const at = size === 3 ? -1 : SIZES.indexOf(SIZES_V1[size])
+    return { ...rest, ...(at < 0 ? {} : { size: at }), ...(justify === false ? { justify } : {}), v: 2 }
+}
+export const cleanSettings = data => {
+    const raw = upgrade(data)
+    return Object.fromEntries(Object.entries(DEFAULTS)
+        .map(([k, d]) => [k, raw && has(raw, k) && VALID[k](raw[k]) ? raw[k] : d]))
+}
 
 export let settings = { ...DEFAULTS }
 export const loadSettings = async () => { settings = cleanSettings(await kv('settings')) }

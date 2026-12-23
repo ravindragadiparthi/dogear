@@ -31,7 +31,11 @@ export const openPDFText = async (book, onprogress) => {
     const { extractPDF, bookFromText, VERSION } = await import('./pdftext.js')
     const key = `text:${book.id}`
     let text = await db.kv(key)
-    if (text?.version !== VERSION) {
+    // Newer versions rebuild the text better, but that would move highlights,
+    // so a book that already has some keeps the text they were made in.
+    const marked = text && (await db.marksOf(book.id)).some(m => m.mode === 'text')
+    if (!text || text.version !== VERSION && !marked) {
+        if (text) book.cfiMode = 'rebuilt' // find the place again by how far in it was
         text = await extractPDF(new Uint8Array(await (await db.getFile(book)).arrayBuffer()), onprogress)
         // kept so the book opens at once next time, and highlights stay put
         if (text) await db.setKv(key, text).catch(e => console.warn('Text not kept', e))
