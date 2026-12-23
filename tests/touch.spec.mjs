@@ -149,3 +149,71 @@ test('a technical PDF keeps its code, diagrams and contents lines', async ({ pag
     })
     expect(out).toEqual({ code: ['class Orders {\n    void approve() {\n        publish();\n    }\n\n    int id;\n}'], drawn: 1, labels: 0, entries: 6 })
 })
+
+test('running heads, section titles and captions stay out of sentences in a PDF', async ({ page, context }) => {
+    const p = await context.newPage()
+    const words = (n, k) => Array.from({ length: n }, (_, i) => ['quiet', 'harbour', 'keeper', 'watches', 'every', 'boat', 'that', 'passes'][(i * 3 + k) % 8]).join(' ')
+    const line = (y, html, css = '') => `<div style="position:absolute;left:60px;top:${y}px;white-space:nowrap;${css}">${html}</div>`
+    const justified = 'width:470px;text-align-last:justify;white-space:normal;'
+    const sans = 'font-family:Arial;'
+    const pages = Array.from({ length: 6 }, (_, k) => `<section style="position:relative;height:800px;break-after:page">
+        ${line(30, `Section ${'ABCDEF'[k]} of the ${words(2, k)}`, sans + 'font-size:12px;font-style:italic;')}
+        ${k ? line(80, `ending${k} of the sentence from before.`) : line(80, 'The book opens here.')}
+        ${line(110, `1.${k + 1}.1 Keeping watch part ${'ABCDEF'[k]}`, sans)}
+        ${line(131, `Modules matter ${words(6, k)}`, justified)}${line(152, `${words(4, k)} to the end.`)}
+        ${line(190, `X-AXIS SCALING SPREADS THE LOAD`, 'font-size:14px;')}${line(211, `Copies share work ${words(5, k)}`, justified)}${line(232, 'and that is all.')}
+        ${line(290, `You cannot bypass${k} ${words(5, k)}`, justified)}
+        ${line(330, `<b>Figure 1.${k + 1}</b> The caption${k} explains`, sans + 'font-size:12px;')}${line(346, 'what the figure shows.', sans + 'font-size:12px;')}
+        ${line(390, `the interface${k} of a service.`)}
+        ${line(430, `Page closes${k} ${words(6, k)}`, justified)}${line(451, `${words(7, k)} without`, justified)}
+    </section>`).join('')
+    await p.setContent(`<title>Keeping Watch</title><body style="margin:0;font:16px Georgia">${pages}`)
+    const path = join(mkdtempSync(join(tmpdir(), 'dogear-')), 'heads.pdf')
+    await p.pdf({ path, width: '600px', height: '800px' }); await p.close()
+    await page.addInitScript(() => localStorage.setItem('dogear:taught', '1'))
+    await page.goto('/'); await expect(page.locator('.book')).toHaveCount(1)
+    await page.setInputFiles('#file-input', path); await expect(page.locator('.book')).toHaveCount(2)
+    await page.locator('.shelf .book-open').first().tap(); await expect(page.locator('.foot-left')).toHaveText(/Page/, { timeout: 20000 })
+    const blocks = await page.evaluate(async () => {
+        const { reader } = await import('./js/reader.js'), docs = await Promise.all(reader.book.sections.map(s => s.createDocument()))
+        return docs.flatMap(d => [...d.querySelectorAll('p, h1, h2, h3')].map(x => `${x.className || x.localName}: ${x.textContent.replace(/\s+/g, ' ').trim()}`))
+    })
+    const all = blocks.join('\n')
+    expect(all).not.toMatch(/Section [A-F] of/)
+    for (let k = 0; k < 6; k++) {
+        expect(blocks).toContain(`h3: 1.${k + 1}.1 Keeping watch part ${'ABCDEF'[k]}`)
+        expect(blocks).toContain(`caption: Figure 1.${k + 1} The caption${k} explains what the figure shows.`)
+        expect(all).toMatch(new RegExp(`p: You cannot bypass${k} [a-z ]+ the interface${k} of a service\\.`))
+        if (k) expect(all).toMatch(new RegExp(`p: Page closes${k - 1} [a-z ]+ without ending${k} of the sentence`))
+    }
+    expect(blocks.filter(b => b === 'h3: X-AXIS SCALING SPREADS THE LOAD')).toHaveLength(6)
+})
+
+test('highlights follow their words when a PDF is rebuilt by a newer version', async ({ page, context }) => {
+    const path = await prosePDF(context)
+    await page.addInitScript(() => localStorage.setItem('dogear:taught', '1'))
+    await page.goto('/'); await expect(page.locator('.book')).toHaveCount(1)
+    await page.setInputFiles('#file-input', path); await expect(page.locator('.book')).toHaveCount(2)
+    const open = async () => { await page.locator('.shelf .book-open').first().tap(); await expect(page.locator('.foot-left')).toHaveText(/Page/, { timeout: 20000 }); await page.waitForTimeout(500) }
+    await open()
+    // pretend an older version kept worse text, with a highlight and a lost one
+    await page.evaluate(async () => {
+        const db = await import('./js/db.js'), { reader } = await import('./js/reader.js'), id = reader.meta.id
+        const key = `text:${id}`, text = await db.kv(key)
+        text.version = 1
+        text.blocks.splice(2, 0, { page: 0, heading: 0, runs: [{ text: 'Junk the old version left in.' }] })
+        await db.setKv(key, text)
+        const base = { bookId: id, bookTitle: 'Harbour Notes', type: 'highlight', color: 'pink', index: 0, fraction: 0.35, created: 1, note: '', mode: 'text', cfi: 'epubcfi(/6/2!/4/4,/1:0,/1:9)' }
+        await db.put('marks', { ...base, id: 'kept', text: 'Keeper number 202 walked along the quiet har- bour wall' })
+        await db.put('marks', { ...base, id: 'lost', text: 'words that are nowhere in this book' })
+    })
+    await page.reload(); await expect(page.locator('.foot-left')).toHaveText(/Page/, { timeout: 20000 }); await page.waitForTimeout(500)
+    const marks = await page.evaluate(async () => {
+        const { reader } = await import('./js/reader.js'), db = await import('./js/db.js')
+        const all = Object.fromEntries((await db.marksOf(reader.meta.id)).map(m => [m.id, m])), { index, anchor } = reader.view.resolveCFI(all.kept.cfi)
+        const doc = await reader.book.sections[index].createDocument()
+        await reader.jumpTo(all.kept); await new Promise(r => setTimeout(r, 600))
+        return { text: anchor(doc).toString(), index: all.kept.index === index, lost: all.lost.mode, drawn: reader.view.renderer.getContents()[0].overlayer.element.querySelectorAll('g').length }
+    })
+    expect(marks).toEqual({ text: 'Keeper number 202 walked along the quiet harbour wall', index: true, lost: 'old', drawn: 1 })
+})

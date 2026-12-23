@@ -3,6 +3,7 @@ import { Overlayer } from '../vendor/foliate/overlayer.js'
 import * as CFI from '../vendor/foliate/epubcfi.js'
 import * as db from './db.js'
 import { newId } from './ids.js'
+import { reanchor } from './reanchor.js'
 import { openBook, openPDFText } from './books.js'
 import { settings, saveSettings, THEMES, FONTS, SIZES, SPACINGS, MARGINS, COLORS } from './settings.js'
 import { h, icon, iconButton, sheet, toast, hideToast, promptSheet, confirmSheet, percent, duration, dayKey, $ } from './util.js'
@@ -58,7 +59,7 @@ const bookCSS = () => {
     ${settings.justify ? '' : '[data-dogear-justified] { text-align: start !important; }'}
     h1, h2, h3, h4, h5, h6 { line-height: 1.25; text-wrap: balance; -webkit-hyphens: manual; hyphens: manual; }
     [align="left"] { text-align: left; } [align="right"] { text-align: right; } [align="center"] { text-align: center; }
-    pre { white-space: pre-wrap !important; overflow-wrap: anywhere; font-size: .82em; line-height: 1.4; text-align: start; }
+    pre { white-space: pre-wrap !important; overflow-wrap: anywhere; font-size: .76em; line-height: 1.45; text-align: start; }
     ${t.dark ? 'img.drawn { filter: grayscale(1) invert(.88); }' : ''}
     img, svg { max-width: 100%; }
     aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="rearnote"] { display: none; }
@@ -121,6 +122,17 @@ class Reader {
             this.#listen(view)
             await loadFaces(settings.font).catch(e => console.warn('Using a system font instead', e))
             await view.open(book)
+            // marks made in an earlier version of this PDF's text move to the same words
+            const stale = this.mode === 'text' ? this.#marks.filter(m => m.mode === 'text' && (m.textVersion ?? 0) !== book.textVersion) : []
+            if (stale.length) {
+                const moved = await reanchor(stale, book, (i, range) => view.getCFI(i, range))
+                for (const m of moved) {
+                    m.textVersion = book.textVersion
+                    await db.put('marks', m)
+                }
+                this.#marks = [...this.#marks.filter(m => !stale.includes(m)), ...moved]
+                if (this.token !== token) return
+            }
             this.applyLayout()
             this.configureFor()
             // text and page views of a PDF number their places differently
@@ -556,7 +568,7 @@ class Reader {
         const l = this.location
         const full = {
             id: newId(), bookId: this.meta.id, bookTitle: this.meta.title, author: this.meta.author,
-            chapter: l.tocItem?.label?.trim() ?? '', fraction: l.fraction ?? 0, created: Date.now(), note: '', mode: this.mode, ...mark,
+            chapter: l.tocItem?.label?.trim() ?? '', fraction: l.fraction ?? 0, created: Date.now(), note: '', mode: this.mode, textVersion: this.book.textVersion, ...mark,
         }
         this.#marks.push(full)
         try { await db.put('marks', full) }

@@ -81,7 +81,7 @@ export const applyBackup = async text => {
         await db.put('marks', {
             id: m.id, bookId: m.bookId, type: m.type, cfi: cfiOf(m.cfi), index: num(m.index), text: str(m.text, 5000), note: str(m.note, 20000),
             color: Object.hasOwn(COLORS, m.color) ? m.color : 'yellow', chapter: str(m.chapter), fraction: num(m.fraction, 0, 1), created: num(m.created),
-            mode: ['text', 'pages'].includes(m.mode) ? m.mode : m.mode === '' ? '' : undefined, bookTitle: str(m.bookTitle) || 'Untitled', author: str(m.author),
+            mode: ['text', 'pages', 'old'].includes(m.mode) ? m.mode : m.mode === '' ? '' : undefined, bookTitle: str(m.bookTitle) || 'Untitled', author: str(m.author),
         })
         count++
     }
