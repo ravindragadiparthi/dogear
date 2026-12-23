@@ -438,6 +438,8 @@ export const bookFromText = ({ blocks, outline, pages, lang }, { title, author }
     return makeHtmlBook({
         chunks, toc, title, author, lang: lang || 'en',
         pageList: Array.from({ length: pages }, (_, n) => pageAt.has(n) && { label: String(n + 1), href: pageAt.get(n) }).filter(Boolean),
-        css: 'p { margin: 0 0 .7em } pre { margin: 1em 0; padding-inline-start: .7em; border-inline-start: 2px solid #8886 } code { font-size: .88em } h1, h2, h3 { text-align: center; line-height: 1.3; margin: 1.4em 0 .9em } h2, h3 { text-align: start } h2 { font-size: 1.25em } h3 { font-size: 1.05em }   .caption { font-size: .86em; opacity: .8; margin-bottom: 1.3em } .picture { text-align: center !important } .picture img { max-width: 100% }',
+        // WebKit ignores break-after: avoid, so a title's own box reaches over the
+        // lines below it (padding less negative margin is the visible gap)
+        css: 'p { margin: 0 0 .7em } pre { margin: 1em 0; padding-inline-start: .7em; border-inline-start: 2px solid #8886 } code { font-size: .88em } h1, h2, h3 { text-align: center; line-height: 1.3; margin: 1.4em 0 -2.5em; padding-bottom: 3.4em; break-inside: avoid } h2, h3 { text-align: start } h2 { font-size: 1.25em } h3 { font-size: 1.05em }   .caption { font-size: .86em; opacity: .8; margin-bottom: 1.3em } .picture { text-align: center !important } .picture img { max-width: 100% }',
     })
 }

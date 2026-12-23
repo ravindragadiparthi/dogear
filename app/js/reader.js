@@ -57,7 +57,7 @@ const bookCSS = () => {
         -webkit-hyphenate-limit-before: 3; -webkit-hyphenate-limit-after: 3; hyphenate-limit-chars: 6 3 3;
     }
     ${settings.justify ? '' : '[data-dogear-justified] { text-align: start !important; }'}
-    h1, h2, h3, h4, h5, h6 { line-height: 1.25; text-wrap: balance; -webkit-hyphens: manual; hyphens: manual; }
+    h1, h2, h3, h4, h5, h6 { break-inside: avoid; -webkit-column-break-inside: avoid; break-after: avoid; -webkit-column-break-after: avoid; line-height: 1.25; text-wrap: balance; -webkit-hyphens: manual; hyphens: manual; }
     [align="left"] { text-align: left; } [align="right"] { text-align: right; } [align="center"] { text-align: center; }
     pre { white-space: pre-wrap !important; overflow-wrap: anywhere; font-size: .76em; line-height: 1.45; text-align: start; }
     ${t.dark ? 'img.drawn { filter: grayscale(1) invert(.88); }' : ''}
